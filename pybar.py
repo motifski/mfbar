@@ -125,6 +125,36 @@ class Exec(Module):
     def update(self):
         threading.Thread(target=lambda: GLib.idle_add(self.set, sh(self.cfg["cmd"])), daemon=True).start()
 
+@module("combo")
+class Combo(Module):
+    """Combine child modules into one formatted, scrollable line."""
+    interval = 1
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.children = []
+        module_cfgs = cfg.get("_modules", {})
+        for name in cfg.get("modules", []):
+            child_cfg = module_cfgs.get(name, {"type": name})
+            child_cls = REGISTRY.get(child_cfg.get("type", name))
+            if child_cls is None:
+                print(f"pybar: unknown combo child module '{name}'")
+                continue
+            child = child_cls(child_cfg)
+            child._next_update = 0.0
+            self.children.append(child)
+
+    def update(self):
+        now = time.monotonic()
+        parts = []
+        for child in self.children:
+            if now >= child._next_update:
+                child.update()
+                child._next_update = now + float(child.cfg.get("interval", child.interval))
+            if child.text:
+                parts.append(child.cfg.get("format", "{}").format(child.text))
+        self.set(self.cfg.get("separator", " ").join(parts))
+
 def load_plugins():
     for d in (os.path.join(HERE, "modules"), os.path.join(CONF, "modules")):
         for f in sorted(glob.glob(d + "/*.py")):
@@ -231,12 +261,17 @@ class Bar(Gtk.Window):
             for name in cfg.get("layout", {}).get(side, []):
                 mc = cfg.get("modules", {}).get(name, {}); cls = REGISTRY.get(mc.get("type", name))
                 if not cls: print(f"pybar: unknown module '{name}'"); continue
+                if mc.get("type") == "combo":
+                    mc = dict(mc, _modules=cfg.get("modules", {}))
                 m = cls(mc); m.bar = self; self.sides[side].append(m); self.mods.append(m)
                 m.update(); GLib.timeout_add(int(mc.get("interval", m.interval) * 1000), lambda m=m: (m.update(), True)[1])
 
         self.da = Gtk.DrawingArea(hexpand=True); self.da.set_content_height(self.h + 2 * self.amp)
         self.da.set_draw_func(self.draw); self.da.connect("resize", self.on_resize); self.set_child(self.da)
-        if self.bend.speed or self.tbend.speed or any(m.cfg.get("max_width") for m in self.mods):
+        if self.bend.speed or self.tbend.speed or any(
+            m.cfg.get("max_width") or m.cfg.get("always_scroll") or m.cfg.get("fill")
+            for m in self.mods
+        ):
             self.da.add_tick_callback(lambda w, clk: (w.queue_draw(), True)[1])
         g = Gtk.GestureClick(); g.set_button(0); g.connect("pressed", self.on_click); self.da.add_controller(g)
         mo = Gtk.EventControllerMotion(); mo.connect("motion", self.on_motion)
@@ -274,17 +309,58 @@ class Bar(Gtk.Window):
         t = time.monotonic() - self.t0; self.W = w; ctx.set_tolerance(0.05)
         self.paint_bar(ctx, w, t)
         st = self.st; ip, gap, mg = st.get("padding", 10), st.get("gap", 6), st.get("margin", 12)
+
+        # Measure every module before positioning the three layout groups.
+        groups = {}
         for side, mods in self.sides.items():
-            vis = [m for m in mods if m.text]
-            for m in mods: m.w = 0
-            for m in vis:
+            vis = []
+            for m in mods:
+                m.w = 0
+                if not m.text:
+                    continue
                 m.tw = m.get_layout(da, self.font).get_pixel_size()[0]
-                mw = m.cfg.get("max_width", 0); m.scroll = bool(mw) and m.tw > mw
-                m.w = (mw if m.scroll else m.tw) + 2 * m.cfg.get("padding", ip)
+                pad = m.cfg.get("padding", ip)
+                always = m.cfg.get("always_scroll", False)
+                mw = m.cfg.get("max_width", 200 if always else 0)
+                m.scroll = bool(mw) and (m.tw > mw or always)
+                m.w = (mw if m.scroll else m.tw) + 2 * pad
+                vis.append(m)
             total = sum(m.w for m in vis) + gap * max(0, len(vis) - 1)
-            x = {"left": mg, "center": (w - total) / 2, "right": w - mg - total}[side]
+            groups[side] = (vis, total)
+
+        left, left_total = groups["left"]
+        center, center_total = groups["center"]
+        right, right_total = groups["right"]
+
+        # A center-side fill module occupies the space between the left and right groups.
+        fill_mod = next((m for m in center if m.cfg.get("fill")), None)
+        if fill_mod:
+            left_edge = mg + left_total + (gap if left else 0)
+            right_edge = w - mg - right_total - (gap if right else 0)
+            other_center = sum(m.w for m in center if m is not fill_mod)
+            other_gaps = gap * max(0, len(center) - 1)
+            available = max(0, right_edge - left_edge - other_center - other_gaps)
+            fill_mod.w = available
+            pad = fill_mod.cfg.get("padding", ip)
+            always = fill_mod.cfg.get("always_scroll", False)
+            viewport = max(0, available - 2 * pad)
+            fill_mod.scroll = always or fill_mod.tw > viewport
+            if fill_mod.scroll and not always:
+                fill_mod.cfg.setdefault("max_width", viewport)
+
+        for side, (vis, total) in groups.items():
+            if side == "left":
+                x = mg
+            elif side == "right":
+                x = w - mg - total
+            elif fill_mod:
+                x = mg + left_total + (gap if left else 0)
+            else:
+                x = (w - total) / 2
             for m in vis:
-                m.x = x; self.paint_module(ctx, m, t, h, ip); x += m.w + gap
+                m.x = x
+                self.paint_module(ctx, m, t, h, ip)
+                x += m.w + gap
 
     def paint_bar(self, ctx, w, t):
         base = self.h + self.amp; n = max(8, int(w // 6))
@@ -313,9 +389,14 @@ class Bar(Gtk.Window):
         ctx.save()
         if m.scroll:
             ctx.rectangle(x0, 0, m.w - 2 * m.cfg.get("padding", ip), H); ctx.clip()
-            cyc = m.tw + m.cfg.get("scroll_gap", 40)
+            cyc = max(1, m.tw + m.cfg.get("scroll_gap", 40))
             off = (t * m.cfg.get("scroll_speed", 40)) % cyc
-            self.text(ctx, lay, x0 - off, y0, color, t); self.text(ctx, lay, x0 - off + cyc, y0, color, t)
+            if m.cfg.get("direction", "left") == "right":
+                self.text(ctx, lay, x0 + off, y0, color, t)
+                self.text(ctx, lay, x0 + off - cyc, y0, color, t)
+            else:
+                self.text(ctx, lay, x0 - off, y0, color, t)
+                self.text(ctx, lay, x0 - off + cyc, y0, color, t)
         else:
             self.text(ctx, lay, x0, y0, color, t)
         ctx.restore()
