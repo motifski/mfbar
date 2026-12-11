@@ -345,8 +345,6 @@ class Bar(Gtk.Window):
             always = fill_mod.cfg.get("always_scroll", False)
             viewport = max(0, available - 2 * pad)
             fill_mod.scroll = always or fill_mod.tw > viewport
-            if fill_mod.scroll and not always:
-                fill_mod.cfg.setdefault("max_width", viewport)
 
         for side, (vis, total) in groups.items():
             if side == "left":
