@@ -1,0 +1,112 @@
+# mfutils config. Reload with: pkill -USR1 -f mfutils.py
+
+[style]
+height = 36
+font = "JetBrains Mono 10"
+bg = "#11111bf2"
+bg2 = "#1e1e2ef2"          # optional vertical gradient
+fg = "#cdd6f4"
+border = "#89b4fa"
+border_width = 2
+pill_bg = "#313244"
+hover_bg = "#45475a"
+pills = true               # draw a pill behind every module
+radius = 12
+gap = 6
+margin = 12
+padding = 10
+
+[bar_bend]                 # kind: none | arc | wave
+kind = "wave"
+amplitude = 6              # px
+frequency = 1.5            # waves across the screen
+speed = 0.8                # rad/s, 0 = static
+
+[text_bend]
+follow_bar = true          # ride the same curve as the bar
+amplitude = 2.5
+
+[layout]
+left = ["workspaces", "media", "cpu", "ram"]
+center = ["clock"]
+right = ["uptime", "battery", "volume", "power"]
+
+[modules.workspaces]      # needs: pip install pywayland (uses ext-workspace-v1)
+type = "workspaces"
+active = "●"
+idle = "○"
+urgent = "◉"
+names = false              # true = show workspace names, active one in [brackets]
+
+[modules.media]
+type = "exec"
+cmd = "playerctl metadata --format '{{artist}} - {{title}}' 2>/dev/null"
+max_width = 260            # longer text scrolls as a marquee
+scroll_speed = 45
+on_click = "playerctl play-pause"
+on_scroll_up = "playerctl next"
+on_scroll_down = "playerctl previous"
+
+[modules.cpu]
+type = "cpu"
+format = "cpu {}"
+
+[modules.ram]
+type = "ram"
+format = "mem {}"
+
+[modules.clock]
+type = "clock"
+fmt = "%a %d %b  %H:%M"
+tray = "calendar"
+
+[modules.uptime]           # custom plugin: modules/uptime.py
+type = "uptime"
+
+[modules.battery]
+type = "battery"
+format = "bat {}"
+
+[modules.volume]
+type = "exec"
+cmd = "wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print $2*100}'"
+format = "vol {}%"
+tray = "audio"
+on_scroll_up = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+"
+on_scroll_down = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+
+[modules.power]
+type = "exec"
+cmd = "echo power"
+interval = 3600
+color = "#f38ba8"
+tray = "power"
+
+[trays.calendar]
+width = 280
+[[trays.calendar.widgets]]
+type = "label"
+exec = "cal"
+mono = true
+
+[trays.audio]
+width = 300
+[[trays.audio.widgets]]
+type = "slider"
+label = "Vol"
+get = "wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print $2*100}'"
+cmd = "wpctl set-volume @DEFAULT_AUDIO_SINK@ {}%"
+[[trays.audio.widgets]]
+type = "button"
+label = "Toggle mute"
+cmd = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+
+[trays.power]
+width = 300
+[[trays.power.widgets]]
+type = "buttons"
+items = [
+  { label = "Lock", cmd = "loginctl lock-session" },
+  { label = "Reboot", cmd = "systemctl reboot" },
+  { label = "Off", cmd = "systemctl poweroff" },
+]

@@ -1,0 +1,73 @@
+# Thin, rectangular bar: workspaces on the left, then ONE long strip of text sliding forever.
+# Use: cp examples/one-strip.toml ~/.config/mfutils/config.toml   then   pkill -USR1 -f mfutils.py
+[style]
+position = "top"
+height = 16
+font = "monospace 7"
+bg = "#0b0b12"
+fg = "#cdd6f4"
+border = "#89b4fa"
+border_width = 1
+pills = true
+radius = 0
+pill_bg = "#1a1b26"
+hover_bg = "#2a2b3d"
+pill_inset = 1
+gap = 2
+margin = 0
+padding = 4
+
+[bar_bend]
+kind = "none"
+
+[layout]
+left = ["workspaces"]
+center = ["strip"]
+right = []
+
+[modules.workspaces]      # stays still: clicks need a fixed position
+type = "workspaces"
+
+[modules.strip]           # the one long text box
+type = "combo"
+modules = ["msg", "media", "cpu", "ram", "uptime", "clock"]   # shown in this order
+separator = "   •   "
+fill = true               # stretch over all the free width
+always_scroll = true
+scroll_speed = 45
+scroll_gap = 150
+direction = "left"
+tray = "calendar"         # clicking the strip opens the calendar
+
+# ---- the pieces (only `type`, `cmd`/`fmt`, `format` and `interval` matter here) ----
+[modules.msg]
+type = "exec"
+cmd = "echo 'any message you like goes here'"
+interval = 3600
+
+[modules.media]
+type = "exec"
+cmd = "playerctl metadata --format '{{artist}} - {{title}}' 2>/dev/null"
+interval = 2
+
+[modules.cpu]
+type = "cpu"
+format = "cpu {}"
+
+[modules.ram]
+type = "ram"
+format = "mem {}"
+
+[modules.uptime]
+type = "uptime"
+
+[modules.clock]
+type = "clock"
+fmt = "%a %d %b  %H:%M"
+
+[trays.calendar]
+width = 260
+[[trays.calendar.widgets]]
+type = "label"
+exec = "cal"
+mono = true

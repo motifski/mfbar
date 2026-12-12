@@ -1,0 +1,56 @@
+# Thin bar with an always-sliding ticker.
+# Use: cp examples/thin.toml ~/.config/mfutils/config.toml   then   pkill -USR1 -f mfutils.py
+[style]
+position = "top"          # "top" or "bottom" (trays open away from the bar)
+height = 16
+font = "JetBrains Mono 7"
+bg = "#11111bf2"
+fg = "#cdd6f4"
+hover_bg = "#313244"
+border_width = 0
+pills = false
+pill_inset = 1
+gap = 12
+margin = 6
+padding = 3
+
+[bar_bend]
+kind = "none"
+
+[layout]
+left = ["workspaces"]
+center = ["ticker"]
+right = ["cpu", "ram", "clock"]
+
+[modules.workspaces]
+type = "workspaces"
+
+[modules.ticker]
+type = "exec"
+cmd = "echo 'put any message here and it will keep sliding across the bar'"
+interval = 3600
+always_scroll = true      # slide even when the text is shorter than max_width
+max_width = 320           # width of the sliding window in px
+scroll_speed = 35         # px per second
+scroll_gap = 80           # blank space between repeats
+direction = "left"        # or "right"
+
+[modules.cpu]
+type = "cpu"
+format = "cpu {}"
+
+[modules.ram]
+type = "ram"
+format = "mem {}"
+
+[modules.clock]
+type = "clock"
+fmt = "%H:%M"
+tray = "calendar"
+
+[trays.calendar]
+width = 260
+[[trays.calendar.widgets]]
+type = "label"
+exec = "cal"
+mono = true

@@ -1,0 +1,53 @@
+# Ultrathin bar with a sliding ticker. Use: cp examples/ultrathin.toml ~/.config/mfutils/config.toml
+[style]
+height = 20
+font = "JetBrains Mono 8"
+bg = "#11111bf2"
+fg = "#cdd6f4"
+hover_bg = "#313244"
+border_width = 0
+pills = false
+pill_inset = 2
+radius = 6
+gap = 14
+margin = 8
+padding = 4
+
+[bar_bend]
+kind = "none"
+
+[layout]
+left = ["workspaces"]
+center = ["ticker"]
+right = ["cpu", "ram", "clock"]
+
+[modules.workspaces]
+type = "workspaces"
+
+[modules.ticker]
+type = "exec"
+cmd = "playerctl metadata --format '{{artist}} - {{title}}' 2>/dev/null"
+interval = 2
+max_width = 400
+scroll_speed = 30
+scroll_gap = 60
+
+[modules.cpu]
+type = "cpu"
+format = "cpu {}"
+
+[modules.ram]
+type = "ram"
+format = "mem {}"
+
+[modules.clock]
+type = "clock"
+fmt = "%H:%M"
+tray = "calendar"
+
+[trays.calendar]
+width = 260
+[[trays.calendar.widgets]]
+type = "label"
+exec = "cal"
+mono = true

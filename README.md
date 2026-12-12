@@ -1,0 +1,282 @@
+# mfutils
+
+(Formerly pybar. The `pybar` command still works as an alias, and `bash install.sh` migrates your old config.)
+
+A hackable Wayland rice kit written in Python. Today it is a status bar plus a settings menu and a control socket;
+widgets are next.
+
+The bar It supports a bending bar edge, bending text,
+scrolling (marquee) text, dropdown trays, plugin modules, and a single TOML config.
+
+Requires a compositor that supports `wlr-layer-shell` (dwl and its forks, Sway, Hyprland, KDE, ...),
+GTK4, `gtk4-layer-shell`, PyGObject, pycairo and Python 3.11+. The `workspaces` module also needs
+`pywayland` and a compositor that offers `ext-workspace-v1`.
+
+## Install
+
+```sh
+bash install.sh              # packages (pacman/apt/dnf/xbps), files, venv with pywayland
+bash install.sh --no-deps    # skip system packages
+bash install.sh --no-pywayland
+bash install.sh --uninstall [--purge]   # --purge also deletes ~/.config/mfutils
+```
+
+| What | Where |
+|---|---|
+| Program | `~/.local/share/mfutils/` |
+| Launcher | `~/.local/bin/mfutils` |
+| Your config | `~/.config/mfutils/config.toml` (never overwritten by the installer) |
+| Your CSS | `~/.config/mfutils/style.css` |
+| Your plugins | `~/.config/mfutils/modules/*.py` |
+| Ready-made presets | `~/.local/share/mfutils/examples/` |
+
+Config lookup order: a path given as the first argument, then `~/.config/mfutils/config.toml`,
+then the config in the install folder. The same order applies to `style.css`.
+
+**Reload** after editing: `pkill -USR1 -f mfutils.py` (the bar restarts itself).
+
+**Autostart:** use the full path to the launcher, because autostart often has a minimal `PATH`:
+`/home/YOU/.local/bin/mfutils`.
+
+## How it works
+
+- The bar is one GTK4 window turned into a layer-shell surface, anchored to the top (or bottom) edge,
+  stretched across the screen, with an exclusive zone equal to `height` so windows don't cover it.
+- Everything inside it is drawn by hand with Cairo in one drawing area: the bar shape, the module
+  boxes and the text. That is what makes bending shapes and warped text possible.
+- When something moves (a wave, a marquee), the bar redraws every frame. When nothing moves, it
+  only redraws when a module's text changes.
+- Modules are small Python objects. Each refreshes on its own timer. `exec` modules run their
+  command in a background thread, so a slow command never freezes the bar.
+- Dropdown trays are separate layer-shell windows with a slide animation.
+- A single config file (TOML) describes all of it.
+
+## Settings menu and control commands
+
+**`mfutils settings`** opens a window with toggles, sliders, color pickers and a Modules page (put each
+module on the left, center, right, or turn it off). Changes are saved after you stop touching a control for
+about 0.7 seconds, and the bar reloads itself.
+
+The menu never edits `config.toml`. It writes `~/.config/mfutils/settings.toml`, which is layered over your
+config: anything in settings.toml wins. That keeps your comments and hand-written parts safe. **Reset all** (or
+deleting `settings.toml`) goes back to your plain config. Note that once the menu has saved a layout, later edits
+to `[layout]` in `config.toml` are ignored until you reset.
+
+**`mfutils COMMAND`** talks to the running instance through a socket (`$XDG_RUNTIME_DIR/mfutils.sock`):
+
+| Command | What it does |
+|---|---|
+| `mfutils ping` | prints `pong` if it is running |
+| `mfutils reload` | restarts the bar with the current config |
+| `mfutils modules` | lists the loaded modules and their text |
+| `mfutils quit` | stops it |
+| `mfutils help` | lists every command |
+
+Other commands (for widgets) will appear here later. You can bind any of them to a key in your compositor.
+
+## Config reference
+
+A config is made of these sections: `[style]`, `[bar_bend]`, `[text_bend]`, `[layout]`,
+`[modules.NAME]` and `[trays.NAME]`. Colors are `"#RRGGBB"` or `"#RRGGBBAA"` (the last two
+digits are opacity).
+
+### `[style]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `position` | `"top"` | `"top"` or `"bottom"`. Trays open away from the bar. |
+| `height` | `36` | Bar height in px. Use 14 to 20 for a thin bar. |
+| `font` | `"Sans 10"` | A Pango font string, such as `"monospace 7"`. The size has to fit the height. |
+| `bg` | `#11111bf2` | Bar background. |
+| `bg2` | none | If set, the bar becomes a vertical gradient from `bg` to `bg2`. |
+| `fg` | `#cdd6f4` | Default text color. |
+| `border` | `#89b4fa` | Color of the line along the bar's edge. |
+| `border_width` | `0` | Width of that line. `0` means none. |
+| `pills` | `true` | Draw a box behind every module. |
+| `pill_bg` | `#313244` | Box color. |
+| `hover_bg` | `#45475a` | Box color under the mouse. The hover box shows even when `pills = false`. |
+| `pill_inset` | `6` | Space above and below each box. Use 1 or 2 on a thin bar. |
+| `radius` | `12` | Box corner roundness. `0` gives square corners. |
+| `gap` | `6` | Space between boxes. |
+| `margin` | `12` | Space at the left and right ends of the bar. |
+| `padding` | `10` | Space inside each box, on the left and right of the text. |
+
+### `[bar_bend]`: the bar's curved edge
+
+| Key | Meaning |
+|---|---|
+| `kind` | `"none"` (flat), `"arc"` (bulges in the middle) or `"wave"` (ripples). |
+| `amplitude` | How far the edge moves, in px. |
+| `frequency` | Waves across the screen width. Only for `wave`. |
+| `speed` | Animation speed in radians per second. `0` means static. |
+
+The window grows by twice the amplitude to make room, but only `height` px are reserved, and
+the extra area lets clicks through.
+
+### `[text_bend]`: warped text
+
+Text is converted to outlines and each point is moved up or down following a curve.
+
+| Key | Meaning |
+|---|---|
+| `follow_bar` | `true` makes the text use the same curve as `[bar_bend]` (same kind, frequency, speed) so it rides the edge. |
+| `kind`, `frequency`, `speed` | Same as `[bar_bend]`. Only needed when `follow_bar` is off. |
+| `amplitude` | How far the text moves, in px. The text's own value always wins. |
+
+Warping costs more CPU than plain text, so keep it to small amplitudes and short text. Leave out the
+whole section for crisp text.
+
+### `[layout]`
+
+```toml
+[layout]
+left = ["workspaces", "media"]
+center = ["clock"]
+right = ["cpu", "ram"]
+```
+
+Each entry is a module name. A module with empty text is hidden, and so is its box.
+
+### `[modules.NAME]`
+
+`NAME` is whatever you call it in `[layout]`. If you leave out `type`, the name is used as the type,
+so `cpu` works without a block. Options common to every module:
+
+| Key | Meaning |
+|---|---|
+| `type` | `clock`, `cpu`, `ram`, `battery`, `exec`, `workspaces`, `uptime` (example plugin), `combo`, or any plugin. |
+| `format` | Wraps the text. `{}` is replaced by the value, for example `"cpu {}"`. |
+| `interval` | Seconds between refreshes. |
+| `color` | Text color for this module. |
+| `bg` | Box color for this module. |
+| `pill` | `true` or `false`. Overrides `pills` for this module. |
+| `padding` | Overrides the inner padding for this module. |
+| `tray` | Name of a `[trays.NAME]` to open when the module is clicked. |
+| `on_click`, `on_middle`, `on_right` | Shell command for a left, middle or right click. |
+| `on_scroll_up`, `on_scroll_down` | Shell command for the scroll wheel while the mouse is over the module. |
+
+**Built-in types**
+
+| Type | Options | Default interval |
+|---|---|---|
+| `clock` | `fmt`: a `strftime` pattern, default `"%a %d %b  %H:%M"` | 1 |
+| `cpu` | none | 2 |
+| `ram` | none | 3 |
+| `battery` | none (shows nothing without a battery) | 30 |
+| `exec` | `cmd`: shell command, whose first-line output becomes the text | 2 |
+| `workspaces` | `active`, `idle`, `urgent` (glyphs), `names = true` for names instead of dots | event-driven |
+| `uptime` | none | 30 |
+| `combo` | `modules` and `separator`, described below | 1 |
+
+**Scrolling text** applies to any module:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `max_width` | none | Width of the viewport in px. If the text is wider than this, it slides. |
+| `always_scroll` | `false` | Slide even when the text fits. If `max_width` is missing, 200 is used. |
+| `scroll_speed` | `40` | Pixels per second. |
+| `scroll_gap` | `40` | Empty space between one copy of the text and the next. |
+| `direction` | `"left"` | `"left"` or `"right"`. |
+| `fill` | `false` | Stretch the module over all the free width on the bar. Combine it with `always_scroll`. A `fill` module in `center` starts right after the left modules. |
+
+A scrolling module's text moves, so a click's position inside it no longer matches the text. That is why
+`workspaces` shouldn't scroll.
+
+**`combo`: one long text from several modules**
+
+```toml
+[modules.strip]
+type = "combo"
+modules = ["msg", "cpu", "ram", "clock"]   # order matters; each needs its own block or built-in type
+separator = "   •   "
+fill = true
+always_scroll = true
+```
+
+The listed modules are not placed in `[layout]`. Only the combo is. Each child keeps its own `format` and
+`interval`. A child's scroll options, clicks and tray are ignored, because the combo is the box that
+users see and click.
+
+### `[trays.NAME]`: dropdown panels
+
+```toml
+[trays.audio]
+width = 300
+[[trays.audio.widgets]]
+type = "slider"
+label = "Vol"
+get = "wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print $2*100}'"
+cmd = "wpctl set-volume @DEFAULT_AUDIO_SINK@ {}%"
+[[trays.audio.widgets]]
+type = "button"
+label = "Mute"
+cmd = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `width` | `320` | Tray width in px. |
+| `gap` | `0` | Extra distance between the bar and the tray. |
+| `duration` | `220` | Slide animation time, in ms. |
+| `autoclose` | `true` | Close 0.6 s after the mouse leaves. |
+
+Widget types (each one is a `[[trays.NAME.widgets]]` block):
+
+| Type | Keys |
+|---|---|
+| `label` | `text`, or `exec` (command whose output is shown, refreshed each time the tray opens), `mono = true` for a monospace font |
+| `button` | `label`, `cmd` |
+| `buttons` | `items = [{ label = "Lock", cmd = "..." }, ...]` |
+| `slider` | `label`, `min` (0), `max` (100), `get` (command that prints the current value), `cmd` (where `{}` is the new value) |
+
+A tray appears under the module that opened it, centered on it and kept on screen. Only one is open at a
+time. It closes when you click the module again, press Escape, or move the mouse away.
+
+### Styling trays: `style.css`
+
+Trays are normal GTK widgets, so they are styled with CSS. Useful selectors: `window.mfutils`,
+`window.tray`, `window.tray-up` (a tray above a bottom bar), `.tray-body`, `.tray-label`,
+`.tray-label.mono`, `.tray-body button`, `.tray-body scale`.
+
+## Writing a plugin module
+
+Drop a `.py` file into `~/.config/mfutils/modules/`. These names are available without importing:
+`module`, `Module`, `sh` (run a command and return its output), `run` (start a command), `GLib`.
+
+```python
+@module("uptime")
+class Uptime(Module):
+    interval = 30                      # seconds between update() calls
+    def update(self):
+        s = float(open("/proc/uptime").read().split()[0])
+        self.set(f"up {int(s // 3600)}h{int(s % 3600 // 60):02d}m")
+```
+
+Use it with `type = "uptime"`. Optional hooks: `press(self, x, button)` (a click, where `x` is measured from the
+text's left edge; return `True` if handled) and `wheel(self, dy)` (scroll). Call `self.set(text)` from the main
+thread, or via `GLib.idle_add(self.set, text)` from a worker thread.
+
+## Presets
+
+`examples/ultrathin.toml`, `thin.toml`, and `one-strip.toml` are complete configs. Use one with:
+
+```sh
+cp ~/.local/share/mfutils/examples/one-strip.toml ~/.config/mfutils/config.toml
+pkill -USR1 -f mfutils.py
+```
+
+## Troubleshooting
+
+- **Nothing appears:** run `mfutils` in a terminal and read the output. A second copy of `mfutils` just exits
+  because the bar is single-instance, so run `pkill -f mfutils.py` first.
+- **Doesn't start from autostart:** use the full path to the launcher (see Install).
+- **`Gdk-WARNING ... portal` lines:** harmless. They mean `xdg-desktop-portal` isn't running.
+- **Workspaces module empty:** it needs `pywayland` and a compositor with `ext-workspace-v1`.
+  The terminal prints which of the two is missing.
+- **Text clipped at the top or bottom:** raise `height` or lower the font size.
+- **A module disappears:** its text is empty, for example nothing is playing or an `exec` command failed.
+
+## Limits
+
+Top or bottom position only, one bar (the compositor picks the screen), no system tray (StatusNotifier)
+and no notifications.

@@ -1,0 +1,9 @@
+window.mfutils, window.pybar, window.tray { background: transparent; }
+.tray-body { background: alpha(#11111b, .96); color: #cdd6f4; padding: 14px;
+             border: 2px solid #89b4fa; border-top: none; border-radius: 0 0 18px 18px; }
+.tray-label.mono { font-family: monospace; }
+.tray-body button { border-radius: 10px; background: #313244; color: #cdd6f4; }
+.tray-body button:hover { background: #45475a; }
+.tray-body scale trough { background: #313244; min-height: 6px; }
+.tray-body scale highlight { background: #89b4fa; }
+.tray-up .tray-body { border: 2px solid #89b4fa; border-bottom: none; border-radius: 18px 18px 0 0; }
